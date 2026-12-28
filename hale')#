@@ -1,0 +1,1 @@
+    g.goto('http://localhost:4188/?test; g.wait_for_function('window.__t'); n=[0]

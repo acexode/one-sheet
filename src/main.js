@@ -9,6 +9,7 @@ import { buildModel, SOLDIER } from './fold.js';
 import { letterTexture, creaseTexture, soldierInk } from './textures.js';
 import { paperMaterial } from './materials.js';
 import { makeGround, makeArmy, LINE_Z } from './world.js';
+import { whaleChapter } from './chapter2.js';
 import * as snd from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -45,7 +46,7 @@ async function boot() {
 
   let ratio = Math.min(devicePixelRatio, small ? 1.75 : 2);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const PAPER = new THREE.Color('#e9e2d2'), NIGHT = new THREE.Color('#0b0f1a');
+  const PAPER = new THREE.Color('#e9e2d2'), NIGHT = new THREE.Color('#0b0f1a'), DEEP = new THREE.Color('#070b15'), veil = $('veil');
   const scene = new THREE.Scene(); scene.background = PAPER.clone(); scene.fog = new THREE.Fog(PAPER.clone(), 34, 105);
   const camera = new THREE.PerspectiveCamera(34, 1, .1, 260);
   const hemi = new THREE.HemisphereLight('#fffaf0', '#d9d0bf', 2.0); scene.add(hemi);
@@ -53,7 +54,7 @@ async function boot() {
   sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
 
   const letter = letterTexture(), crease = creaseTexture(), ink = soldierInk();
-  const model = buildModel(SOLDIER), geo = model.geometry(small ? .125 : .1), fold = model.steps.map(() => 0);
+  let model = buildModel(SOLDIER), geo = model.geometry(small ? .125 : .1), fold = model.steps.map(() => 0);
   const mat = paperMaterial({ letter: letter.blurred, crease, ink }), sheet = new THREE.Mesh(geo, mat);
   sheet.castShadow = sheet.receiveShadow = true; sheet.frustumCulled = false;
   const lay = new THREE.Group(), hero = new THREE.Group(); lay.add(sheet); hero.add(lay); scene.add(hero);
@@ -65,10 +66,10 @@ async function boot() {
   scene.add(ours.mesh, theirs.mesh); for (const a of [ours, theirs]) a.mu.uInk.value = 1;
 
   // sag: how limp the paper is; stand 0 = lying on the desk, 1 = on his feet
-  const S = { sag: 0, stand: 0, air: 0, yaw: 0, roll: 0, z: 0, hop: 0, waddle: 0, sunX: -5, sunY: 9, sunZ: 4.5, spread: 3.4, dark: 0 };
+  const S = { sag: 0, stand: 0, air: 0, yaw: 0, roll: 0, z: 0, hop: 0, waddle: 0, sunX: -5, sunY: 9, sunZ: 4.5, spread: 3.4, dark: 0, x: 0, y: 0, pitch: 0, veil: 0, lamp: 1, shade: 1, under: false, deep: 0, follow: 0 };
   const cam = { x: 0, y: 7.4, z: 2.6, tx: 0, ty: 0, tz: 0, shake: 0 };
-  const look = { x: 0, y: 0 };
-  let dirty = true;
+  const look = { x: 0, y: 0 }, frame = [];
+  let dirty = true; const api = {};
 
   /* ---------- the hand ---------- */
   const v3 = new THREE.Vector3();
@@ -119,7 +120,7 @@ async function boot() {
     const ks = model.steps.flatMap((s, i) => s.gesture === gi ? [i] : []), f0 = [...fold], f1 = [...fold]; for (const k of ks) { f0[k] = 0; f1[k] = 1; }
     await gesture({ from: () => tr(v, f0), to: () => tr(v, f1), at: () => tr(v, fold), set: p => setFold(ks, p), label });
     snd.crease(); for (const k of ks) crease.userData.draw(model.creases[k]);
-    snd.pluck([0, 2, 3, 4, 5][gi]); snd.pluck([2, 4, 5, 6, 7][gi], .09, .12); navigator.vibrate?.(12);
+    snd.pluck([0, 2, 3, 4, 5, 7][gi]); snd.pluck([2, 4, 5, 6, 7, 8][gi], .09, .12); navigator.vibrate?.(12);
   }
 
   /* ---------- frame ---------- */
@@ -128,21 +129,22 @@ async function boot() {
   addEventListener('resize', resize); resize();
   const lk = { x: 0, y: 0 };
   function update(dt) {
-    now += dt; tickJobs(); gu.uTime.value = now;
-    if (dirty) { model.update(geo, fold, S.sag); dirty = false; }
+    now += dt; tickJobs(); gu.uTime.value = now; for (const f of frame) f(dt);
+    if (dirty) { model.update(geo, fold, S.sag, wag); dirty = false; }
     // On the desk the sheet lies in its own plane; standing up is a hinge at his feet.
     const a = (S.stand - 1) * Math.PI / 2;
     lay.rotation.x = a; const foot = 1.3;
     lay.position.set(0, foot * Math.sin(S.stand * Math.PI / 2) + .012 + (1 - S.stand) * .002, foot * (1 - S.stand) * 0 + foot * Math.cos(S.stand * Math.PI / 2) * -1 + foot * (1 - S.stand));
-    hero.position.set(0, S.air + S.hop, S.z); hero.rotation.set(calm ? 0 : S.air * .10 * Math.sin(now * 1.1), S.yaw, S.waddle + S.air * .13 * Math.sin(now * 1.7));
+    hero.position.set(S.x, S.air + S.hop + S.y, S.z); hero.rotation.order = 'YXZ'; hero.rotation.set(S.pitch + (calm ? 0 : S.air * .10 * Math.sin(now * 1.1)), S.yaw, S.roll + S.waddle + S.air * .13 * Math.sin(now * 1.7));
     lk.x += ((calm ? 0 : look.x) - lk.x) * Math.min(1, dt * 3); lk.y += ((calm ? 0 : look.y) - lk.y) * Math.min(1, dt * 3);
     const d = Math.hypot(cam.x - cam.tx, cam.y - cam.ty, cam.z - cam.tz);
-    camera.position.set(cam.x + lk.x * d * .035 + Math.sin(now * 40) * cam.shake, Math.max(.35, cam.y - lk.y * d * .02 + Math.cos(now * 37) * cam.shake), cam.z);
-    camera.lookAt(cam.tx + (innerWidth < innerHeight && S.spread > 6 ? -cam.x * .5 * E.io(Math.min(1, Math.max(0, (6 - cam.z + S.z) / 9))) : 0), cam.ty, cam.tz); camera.updateMatrixWorld();
-    const cx = S.spread > 6 ? cam.tx : 0, cz = S.spread > 6 ? (cam.tz * .6 + cam.z * .4) : S.z;
-    sun.target.position.set(cx, 0, cz); sun.position.set(cx + S.sunX * S.spread * .6, S.sunY * S.spread * .6, cz + S.sunZ * S.spread * .6);
+    const F = S.follow, fx = S.x * F, fy = S.y * F, fz = S.z * F;
+    camera.position.set(fx + cam.x + lk.x * d * .035 + Math.sin(now * 40) * cam.shake, Math.max(S.under ? -99 : .35, fy + cam.y - lk.y * d * .02 + Math.cos(now * 37) * cam.shake), fz + cam.z);
+    camera.lookAt(fx + cam.tx + (innerWidth < innerHeight && S.spread > 6 ? -cam.x * .5 * E.io(Math.min(1, Math.max(0, (6 - cam.z + S.z) / 9))) : 0), fy + cam.ty, fz + cam.tz); camera.updateMatrixWorld();
+    const cx = S.spread > 6 ? cam.tx : S.x, cz = S.spread > 6 ? (cam.tz * .6 + cam.z * .4) : S.z;
+    const cy = S.y * (S.under || S.spread === 5 ? 1 : 0); sun.target.position.set(cx, cy, cz); sun.position.set(cx + S.sunX * S.spread * .6, cy + S.sunY * S.spread * .6, cz + S.sunZ * S.spread * .6);
     const sc = sun.shadow.camera; if (sc.right !== S.spread) { sc.left = sc.bottom = -S.spread; sc.right = sc.top = S.spread; sc.near = .1; sc.far = S.spread * 14 + 10; sc.updateProjectionMatrix(); sun.shadow.normalBias = .009 * S.spread; sun.shadow.bias = -.0004 - .0016 / S.spread; }
-    scene.background.lerpColors(PAPER, NIGHT, S.dark); scene.fog.color.copy(scene.background); hemi.intensity = 2.0 * (1 - S.dark * .82); sun.intensity = 1.7 * (1 - S.dark * .75);
+    scene.background.lerpColors(PAPER, NIGHT, S.dark); if (S.deep) scene.background.copy(DEEP); scene.fog.color.copy(scene.background); veil.style.opacity = S.veil; api.pin?.(); hemi.intensity = 2.0 * (1 - S.dark * .72); sun.shadow.intensity = S.shade; sun.intensity = S.lamp * 1.7 * (1 - S.dark * .22);
     if (g) { g.vel *= Math.exp(-dt * 9); snd.rustle(g.busy ? .18 : g.vel * .5); scene.updateMatrixWorld(); drawGuide(); }
   }
   let last = 0, slow = 0, frames = 0;
@@ -157,7 +159,8 @@ async function boot() {
   /* ---------- the story ---------- */
   async function opening() {
     sheet.visible = false; Object.assign(cam, { x: 0, y: 8.4, z: 1.2 });
-    say('Story, story!', true); await ask('Story!'); snd.start(); snd.drum(120, 190); snd.drum(190, 130, .5, .2);
+    say('Story, story!', true); hint.textContent = 'Skip to the whale'; hint.hidden = false; hint.onclick = () => { location.hash = 'whale'; location.reload(); };
+    await ask('Story!'); hint.hidden = true; hint.onclick = null; snd.start(); snd.drum(120, 190); snd.drum(190, 130, .5, .2);
     say('Once upon a time…', true); await sleep(.5); await ask('Time, time!'); snd.drum(130, 200); snd.drum(200, 150, .5, .16); snd.drum(150, 210, .5, .32);
     snd.drone(.5); await say(''); await sleep(.6);
     // the letter comes down
@@ -243,15 +246,23 @@ async function boot() {
   async function flood() {
     say(''); snd.drone(.9); snd.drum(70, 42, .9); snd.whoosh(6, .35);
     to(S, { dark: 1 }, 5.5, E.in); run(7, k => { gu.uFlood.value = 75 * k; }, E.in);
-    setTimeout(() => document.body.classList.add('dark'), TEST ? 0 : 3200);
-    await to(cam, { y: 13, z: LINE_Z - 11 }, 7); 
-    await tell('That night she was twelve, and nobody answered her.', .4);
-    say('Next: she folds it into a whale.'); snd.phrase([0, null, 3, null, 2, null, 0], .4); await sleep(1.4);
-    await ask('Tell it again', true); location.reload();
+    sleep(3.2).then(() => document.body.classList.add('dark'));
+    await to(cam, { y: 13, z: LINE_Z - 11 }, 7);
   }
-  const story = [opening, folding, standing, war, march, refusal, flood];
+  // Everything as chapter one leaves it, for anyone coming straight to the whale.
+  function night() {
+    document.body.classList.add('dark'); sheet.visible = true; S.dark = 1; gu.uFlood.value = 75; S.z = LINE_Z - 1.6; S.sag = 0; S.spread = 30; Object.assign(S, { sunX: -5.5, sunY: 6.4, sunZ: -4.2 });
+    for (let i = 0; i < 6; i++) { fold[i] = 1; crease.userData.draw(model.creases[i]); } mat.userData.u.uInk.value = 1; dirty = true; Object.assign(cam, { x: 0, y: 13, z: LINE_Z - 11, tx: 0, ty: 0, tz: LINE_Z + .4 });
+  }
+  async function resume() { night(); say('Story, story!', true); await ask('Story!'); snd.start(); snd.drum(120, 190); snd.drum(190, 130, .5, .2); }
+  let wag = null;
+  Object.assign(api, { S, cam, scene, camera, run, sleep, to, say, tell, ask, gesture, foldBy, snd, mat, E, small, calm, LINE_Z, gu, ground, now: () => now, onFrame: f => frame.push(f), redraw: () => { dirty = true; }, get fold() { return fold; }, setWag: f => { wag = f; },
+    use(m, g2, f) { model = m; geo = g2; fold = f; sheet.geometry = g2; dirty = true; },
+    sinkArmies(k) { for (const a of [ours, theirs]) { a.mesh.position.y = -3 * k; if (k >= 1) a.mesh.visible = false; } } });
+  const one = [opening, folding, standing, war, march, refusal, flood], two = whaleChapter(api);
+  const story = location.hash === '#whale' ? [resume, ...two] : [...one, ...two];
   if (TEST) {
-    window.__t = { S, cam, fold, gu, mat, ours, theirs, letter, step: (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) update(dt); }, render: () => renderer.render(scene, camera), g: () => g, hold: v => { if (hold) hold.on = v; return !!hold; }, dirty: () => { dirty = true; }, info: renderer.info, ease: E, now: () => now, line: LINE_Z };
+    window.__t = { api, S, cam, gu, mat, ours, theirs, letter, step: (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) update(dt); }, render: () => renderer.render(scene, camera), g: () => g, hold: v => { if (hold) hold.on = v; return !!hold; }, dirty: () => { dirty = true; }, info: renderer.info, ease: E, now: () => now, line: LINE_Z };
   } else requestAnimationFrame(t => { last = t; loop(t); });
   for (const s of story) { window.__at = s.name; await s(); }
 }

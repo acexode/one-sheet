@@ -63,7 +63,7 @@ export function armyDepth(army) {
 
 // The desk is a page of a school exercise book. The mountains are the same page, folding up.
 export function groundMaterial() {
-  const u = { uRise: { value: 0 }, uFlood: { value: 0 }, uLine: { value: 0 }, uTime: { value: 0 }, uLineZ: { value: 0 } };
+  const u = { uRise: { value: 0 }, uFlood: { value: 0 }, uLine: { value: 0 }, uTime: { value: 0 }, uLineZ: { value: 0 }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) } };
   const m = new THREE.MeshStandardMaterial({ color: '#d8d2c6', roughness: 1, flatShading: true });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
@@ -71,7 +71,8 @@ export function groundMaterial() {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float gr=clamp(uRise*1.6-length(position.xz-vec2(0.,12.))/110.,0.,1.); gr=1.-pow(1.-gr,3.);
         transformed.y+=aHill*gr; vW=transformed;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform float uFlood,uLine,uTime,uLineZ; ${NOISE}
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform float uFlood,uLine,uTime,uLineZ; uniform vec4 uMoon; ${NOISE}
+      vec3 inkGlow=vec3(0.);
       float rule(float v,float w){float d=abs(fract(v-.5)-.5);float f=fwidth(v);return (1.-smoothstep(w,w+f*1.4,d))*(1.-smoothstep(.12,.45,f));}`)
       .replace('#include <map_fragment>', /* glsl */`
         diffuseColor.rgb*=.95+.05*fbm(vW.xz*34.)+.05*fbm(vW.xz*1.3);
@@ -86,7 +87,11 @@ export function groundMaterial() {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(1.,.5,wet);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {vec2 q=vW.xz*vec2(.55,1.5)+vec2(uTime*.10,uTime*.16); float n=fbm(q+fbm(q*.7-uTime*.08)*1.6);
-        float rip=pow(1.-abs(n-.5)*2.,14.); totalEmissiveRadiance+=wet*rip*vec3(.030,.055,.105);}`)
+        float ff=1.-smoothstep(.15,.6,fwidth(q.y)); float rip=pow(1.-abs(n-.5)*2.,14.); inkGlow=vec3(.0030,.0048,.0108)+rip*vec3(.030,.055,.105)*ff;
+        vec2 md=normalize(vW.xz-cameraPosition.xz); float al=max(0.,dot(md,uMoon.xy)); float dist=length(vW.xz-cameraPosition.xz);
+        float gl=smoothstep(.42,.72,fbm(vec2(dot(vW.xz,vec2(uMoon.y,-uMoon.x))*.9,dot(vW.xz,uMoon.xy)*3.2-uTime*.9)));
+        inkGlow+=uMoon.w*vec3(1.,.86,.62)*(pow(al,420.)*(.10+gl*.75)+pow(al,50.)*gl*.09)*(1.-exp(-dist*.12));}`)
+      .replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,inkGlow,wet);\n#include <opaque_fragment>')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if(wet>.01){vec2 q=vW.xz*vec2(1.6,3.2)+uTime*.25;vec3 wn=normalize(vec3((vn(q)-.5)*.10,1.,(vn(q+9.)-.5)*.10));normal=normalize(mix(normal,(viewMatrix*vec4(wn,0.)).xyz,wet));}`);
   };

@@ -50,6 +50,24 @@ export function creaseTexture() {
   return t;
 }
 
+// The whale's face, on both flanks. Folded flat: x is distance down from the back, y runs tail to head.
+export function whaleInk() {
+  const w = 512, h = 716, c = canvas(w, h), x = c.getContext('2d'), r = rng(31);
+  const P = (a, b) => [(a + 1) / 2 * w, (1.4 - b) / 2.8 * h], PEN = '#23262e', RED = '#c0271c';
+  const line = (pts, col, lw, passes = 2) => { x.strokeStyle = col; x.lineWidth = lw; x.lineCap = x.lineJoin = 'round';
+    for (let k = 0; k < passes; k++) { x.beginPath(); pts.forEach((p, i) => { const q = P(...p); q[0] += (r() - .5) * 2.4; q[1] += (r() - .5) * 2.4; i ? x.lineTo(...q) : x.moveTo(...q); }); x.stroke(); } };
+  for (const s of [-1, 1]) {
+    const q = P(s * .43, .73); x.fillStyle = PEN; x.beginPath(); x.ellipse(q[0], q[1], 13, 12, 0, 0, 7); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(q[0] + s * -4, q[1] - 4, 4, 0, 7); x.fill();
+    line([[s * .36, .83], [s * .325, .73], [s * .345, .64]], PEN, 4); // a worried brow
+    const mouth = []; for (let i = 0; i <= 14; i++) { const t = i / 14; mouth.push([s * (.52 + Math.sin(t * 2.6) * .035 - t * .03), .93 - t * .58]); } line(mouth, PEN, 5);
+    for (let i = 0; i < 6; i++) { const pts = [], top = .74 - i * .03; for (let k = 0; k <= 10; k++) { const t = k / 10, y = top - t * (.85 - i * .05); pts.push([s * Math.min(.60 + i * .055, (y + 1.3) * .414 - .03), y]); } if (i < 5) line(pts, PEN, 2.6, 1); }
+    x.strokeStyle = RED; x.lineWidth = 4; x.beginPath(); for (let a = 0; a < 15; a += .3) { const p = P(s * .47, .46), R = a * 1.15; const X = p[0] + Math.cos(a) * R, Y = p[1] + Math.sin(a) * R; a ? x.lineTo(X, Y) : x.moveTo(X, Y); } x.stroke(); // biro cheek
+    for (let i = 0; i < 3; i++) line([[s * (.12 + i * .07), -.72 + i * .05], [s * (.13 + i * .07), -.62 + i * .05]], RED, 4, 1); // stitches where it tore
+  }
+  return tex(c, true);
+}
+
 // What the girl draws on him: red biro and pencil. Covers x -1..1, y -1.4..1.4 of the folded figure.
 export function soldierInk() {
   const w = 512, h = 716, c = canvas(w, h), x = c.getContext('2d'), r = rng(77);

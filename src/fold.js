@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 
 export const W = 2, H = 2.6;
-const EPS = 0.0045;
 const ease = t => t * t * (3 - 2 * t);
 
 // line: point a + direction d (folded space). The side to the LEFT of d moves. dir +1 folds toward viewer.
@@ -15,13 +14,33 @@ export const SOLDIER = [
   { id: 'sideR', gesture: 3, a: [.5, 0], d: [0, -1], dir: 1 },
   { id: 'lapelL', gesture: 4, a: [-.36, .75], d: [-.36, .8], dir: 1, only: 'sideL', flip: true },
   { id: 'lapelR', gesture: 4, a: [.36, .75], d: [.36, .8], dir: 1, only: 'sideR' },
-  { id: 'spineL', gesture: 5, a: [0, 0], d: [0, 1], dir: -1, angle: .46, stiff: true },
-  { id: 'spineR', gesture: 5, a: [0, 0], d: [0, -1], dir: -1, angle: .46, stiff: true },
-].map(s => {
-  const l = Math.hypot(...s.d); s.d = [s.d[0] / l, s.d[1] / l];
+  { id: 'spineL', gesture: 5, a: [0, 0], d: [0, 1], dir: -1, angle: .46, stiff: true, zero: true },
+  { id: 'spineR', gesture: 5, a: [0, 0], d: [0, -1], dir: -1, angle: .46, stiff: true, zero: true },
+].map(line);
+
+// The whale. Its back is the sheet's centre crease, belly open. A strip of the letter shows along its spine.
+// 'half' only marks left and right. The tail is evaluated before the spine because each half hinges in its own flank.
+const A = Math.tan(Math.PI / 8);
+export const WHALE = [
+  { id: 'half', gesture: -1, a: [0, 0], d: [0, 1], dir: 1, angle: 0, stiff: true, zero: true },
+  { id: 'cornL', gesture: 0, a: [0, -1.3], d: [1, -1], dir: 1, flip: true, only: 'half' },
+  { id: 'cornR', gesture: 0, a: [0, -1.3], d: [1, 1], dir: 1, flip: true, not: 'half' },
+  { id: 'head', gesture: 1, a: [0, .95], d: [-1, 0], dir: 1, flip: true },
+  { id: 'slimL', gesture: 2, a: [0, -1.3], d: [-A, 1], dir: 1, only: 'half' },
+  { id: 'slimR', gesture: 2, a: [0, -1.3], d: [A, 1], dir: 1, flip: true, not: 'half' },
+  { id: 'chinL', gesture: 3, a: [-.98, .52], d: [.40, .43], dir: 1, only: 'half' },
+  { id: 'chinR', gesture: 3, a: [.98, .52], d: [-.40, .43], dir: 1, flip: true, not: 'half' },
+  { id: 'tailL', gesture: 5, a: [0, -.85], d: [.609, -.793], dir: -1, angle: 2.45, stiff: true, flip: true, only: 'half' },
+  { id: 'tailR', gesture: 5, a: [0, -.85], d: [-.609, -.793], dir: -1, angle: 2.45, stiff: true, not: 'half' },
+  { id: 'backL', gesture: 4, a: [0, 0], d: [0, 1], dir: -1, angle: 1.2, stiff: true, zero: true, whole: true, only: 'half' },
+  { id: 'backR', gesture: 4, a: [0, 0], d: [0, -1], dir: -1, angle: 1.2, stiff: true, zero: true, whole: true, not: 'half' },
+].map(line);
+
+function line(s) {
+  s = { ...s }; const l = Math.hypot(...s.d); s.d = [s.d[0] / l, s.d[1] / l];
   s.m = [-s.d[1], s.d[0]]; if (s.flip) s.m = [-s.m[0], -s.m[1]];
   s.angle ??= Math.PI; return s;
-});
+}
 
 function clip(poly, f) { // keep f >= 0
   const out = [];
@@ -44,7 +63,7 @@ function bend(p, st, t, curl) {
   const h = p[2] - st.za, sg = st.dir;
   const c = st.stiff ? 0 : curl * Math.sin(Math.PI * t), L = st.len;
   const th0 = Math.max(0, st.angle * t - .5 * c), k = c / L;
-  const S = Math.max(s, 0), th = th0 + k * S;
+  const S = st.stiff ? s : Math.max(s, 0), th = th0 + k * S;
   let X, Z;
   if (k > 1e-4) { X = (Math.sin(th) - Math.sin(th0)) / k; Z = (Math.cos(th0) - Math.cos(th)) / k; }
   else { X = S * Math.cos(th0); Z = S * Math.sin(th0); }
@@ -53,7 +72,7 @@ function bend(p, st, t, curl) {
   return p;
 }
 
-export function buildModel(stepsIn) {
+export function buildModel(stepsIn, { eps: EPS = .0045 } = {}) {
   const steps = stepsIn.map(s => ({ ...s, za: 0, len: 1 }));
   let faces = [{ poly: [[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]], moves: [] }];
   const creases = steps.map(() => []);
@@ -62,8 +81,9 @@ export function buildModel(stepsIn) {
     const side = f => v => { const p = at(f, v, k); return (p[0] - st.a[0]) * st.m[0] + (p[1] - st.a[1]) * st.m[1]; };
     const next = [];
     for (const f of faces) {
-      const ok = !st.only || f.moves[steps.findIndex(s => s.id === st.only)];
-      if (!ok) { next.push({ poly: f.poly, moves: [...f.moves, false] }); continue; }
+      const has = id => f.moves[steps.findIndex(s => s.id === id)];
+      const ok = (!st.only || has(st.only)) && (!st.not || !has(st.not));
+      if (!ok || st.whole) { next.push({ poly: f.poly, moves: [...f.moves, ok] }); continue; }
       const g = side(f), pos = clip(f.poly, g), neg = clip(f.poly, v => -g(v));
       const ap = pos.length > 2 ? area(pos) : 0, an = neg.length > 2 ? area(neg) : 0;
       if (ap > 1e-6) next.push({ poly: pos, moves: [...f.moves, true] });
@@ -74,15 +94,13 @@ export function buildModel(stepsIn) {
     }
     faces = next;
     let top = -9, bot = 9, mt = -9, mb = 9, len = .01;
-    for (const f of faces) { const z = at(f, centroid(f.poly), k)[2]; if (f.moves[k]) { mt = Math.max(mt, z); mb = Math.min(mb, z); for (const v of f.poly) len = Math.max(len, side(f)(v)); } else { top = Math.max(top, z); bot = Math.min(bot, z); } }
+    for (const f of faces) { const z = at(f, centroid(f.poly), k)[2]; if (f.moves[k]) { mt = Math.max(mt, z); mb = Math.min(mb, z); for (const v of f.poly) len = Math.max(len, side(f)(v)); } else if (!(st.only && !f.moves[steps.findIndex(s => s.id === st.only)]) && !(st.not && f.moves[steps.findIndex(s => s.id === st.not)])) { top = Math.max(top, z); bot = Math.min(bot, z); } }
+    if (top < -8) top = bot = 0;
     st.len = len;
-    st.za = st.stiff ? 0 : st.dir > 0 ? (top + EPS + mt) / 2 : (bot - EPS + mb) / 2;
+    st.za = st.zero ? 0 : st.dir > 0 ? (top + EPS + mt) / 2 : (bot - EPS + mb) / 2;
   });
-  const nFlat = steps.findIndex(s => s.stiff); // the drawing lives on the flat-folded figure
-  const flat = faces.map(f => {
-    const poly = f.poly.map(v => at(f, v, nFlat)), z = poly.reduce((s, p) => s + p[2], 0) / poly.length;
-    return { poly, z, up: f.moves.slice(0, nFlat).filter(Boolean).length % 2 === 0 };
-  });
+  const nFlat = steps.findIndex(s => s.stiff && s.angle); // the drawing lives on the flat-folded figure
+  const flat = faces.map(f => ({ up: f.moves.slice(0, nFlat).filter((m, k) => m && steps[k].angle).length % 2 === 0 }));
   const inside = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 
   function geometry(cell) {
@@ -99,9 +117,7 @@ export function buildModel(stepsIn) {
         }
       } else cells.push(f.poly);
       for (const p of cells) {
-        const c = at(f, centroid(p), nFlat);
-        const isTop = !flat.some((g, gi) => gi !== fi && g.z > flat[fi].z + 1e-5 && inside(c, g.poly));
-        const flag = isTop ? (flat[fi].up ? 1 : -1) : 0;
+        const flag = flat[fi].up ? 1 : -1; // the drawing goes on whichever face ends up outward; covered layers never show
         const ids = p.map(v => {
           const key = v[0].toFixed(5) + ',' + v[1].toFixed(5) + flag;
           let id = map.get(key);
@@ -127,9 +143,9 @@ export function buildModel(stepsIn) {
     for (let k = 0; k < steps.length; k++) if (ref.moves[k]) bend(out, steps[k], ease(t[k]), 1.35);
     return out;
   }
-  function update(geo, t, sag = 0) {
+  function update(geo, t, sag = 0, post) {
     const P = geo.attributes.position, ref = geo.userData.ref;
-    for (let i = 0; i < ref.length; i++) { point(ref[i], t, sag); P.setXYZ(i, tmp[0], tmp[1], tmp[2]); }
+    for (let i = 0; i < ref.length; i++) { point(ref[i], t, sag); if (post) post(tmp); P.setXYZ(i, tmp[0], tmp[1], tmp[2]); }
     P.needsUpdate = true; geo.computeVertexNormals();
   }
   // where a given spot of the sheet is, for drag handles
