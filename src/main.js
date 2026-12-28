@@ -159,8 +159,9 @@ async function boot() {
   /* ---------- the story ---------- */
   async function opening() {
     sheet.visible = false; Object.assign(cam, { x: 0, y: 8.4, z: 1.2 });
-    say('Story, story!', true); hint.textContent = 'Skip to the whale'; hint.hidden = false; hint.onclick = () => { location.hash = 'whale'; location.reload(); };
-    await ask('Story!'); hint.hidden = true; hint.onclick = null; snd.start(); snd.drum(120, 190); snd.drum(190, 130, .5, .2);
+    say('Story, story!', true); hint.textContent = 'Skip to the whale'; hint.hidden = false; 
+    const skip = await Promise.race([ask('Story!'), new Promise(r => { hint.onclick = () => r(true); })]); answer.hidden = hint.hidden = true; hint.onclick = null; snd.start();
+    if (skip) { await say(''); cap.classList.remove('big'); night(); return 'skip'; } snd.drum(120, 190); snd.drum(190, 130, .5, .2);
     say('Once upon a time…', true); await sleep(.5); await ask('Time, time!'); snd.drum(130, 200); snd.drum(200, 150, .5, .16); snd.drum(150, 210, .5, .32);
     snd.drone(.5); await say(''); await sleep(.6);
     // the letter comes down
@@ -264,6 +265,6 @@ async function boot() {
   if (TEST) {
     window.__t = { api, S, cam, gu, mat, ours, theirs, letter, step: (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) update(dt); }, render: () => renderer.render(scene, camera), g: () => g, hold: v => { if (hold) hold.on = v; return !!hold; }, dirty: () => { dirty = true; }, info: renderer.info, ease: E, now: () => now, line: LINE_Z };
   } else requestAnimationFrame(t => { last = t; loop(t); });
-  for (const s of story) { window.__at = s.name; await s(); }
+  for (let i = 0; i < story.length; i++) { window.__at = story[i].name; if (await story[i]() === 'skip') i = one.length - 1; }
 }
 boot();
