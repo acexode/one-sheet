@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e9e2d2">
+<meta name="description" content="A girl gets a letter she refuses to read. So she folds it. An interactive story made from one sheet of paper.">
+<meta property="og:title" content="One Sheet">
+<meta property="og:description" content="A girl gets a letter she refuses to read. So she folds it.">
+<title>One Sheet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M8 29V14l8-11 8 11v15z' fill='%23fffaf0' stroke='%23222' stroke-width='2'/%3E%3Cpath d='M10 13l6-9 6 9z' fill='%23c22a1e'/%3E%3C/svg%3E">
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<svg id="guide" aria-hidden="true">
+  <path id="g-line"/><circle id="g-end" r="15"/><circle id="g-pulse" r="17"/><circle id="g-dot" r="11"/>
+</svg>
+<main id="ui">
+  <p id="caption" aria-live="polite"></p>
+  <button id="answer" type="button" hidden></button>
+  <button id="hint" type="button" hidden></button>
+</main>
+<button id="sound" type="button" aria-pressed="true">Mute</button>
+<noscript><p style="padding:2rem">One Sheet is an interactive story and needs JavaScript.</p></noscript>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
